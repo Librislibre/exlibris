@@ -1,0 +1,24 @@
+EX LIBRIS – come metterla sul telefono (gratis, una volta sola)
+
+Serve un indirizzo https, perché il telefono permetta di installarla, usare la fotocamera
+e funzionare offline. Il modo più semplice e gratuito è GitHub Pages:
+
+1. Dal computer vai su github.com e crea un account gratuito.
+2. In alto a destra: "+"  ->  "New repository". Nome: exlibris. Lascialo "Public". "Create repository".
+3. Nella pagina che si apre clicca "uploading an existing file" e trascina TUTTI i file
+   di questa cartella (index.html, sw.js, manifest.webmanifest, le tre icone .png). "Commit changes".
+4. Vai su "Settings" -> "Pages". In "Branch" scegli "main", cartella "/ (root)", "Save".
+5. Dopo un minuto in cima alla stessa pagina compare l'indirizzo, tipo
+   https://TUONOME.github.io/exlibris/
+
+Sul Motorola:
+6. Apri quell'indirizzo con Chrome.
+7. Tocca "Installa" in alto a destra nell'app (oppure menu ⋮ -> "Installa app" /
+   "Aggiungi a schermata Home"). Compare l'icona Ex Libris tra le tue app.
+
+Da sapere:
+- I tuoi libri restano SOLO nel telefono (non sul sito, che contiene solo l'app vuota).
+- Usa "Salva backup" ogni tanto: crea un file che puoi tenere su Drive o mandarti via mail.
+  "Ripristina backup" lo ricarica (anche su un telefono nuovo).
+- La ricerca usa Google Libri e Open Library: serve internet. Il resto funziona anche offline.
+- Non disinstallare Chrome e non cancellare i "dati dei siti" di Chrome senza un backup.
