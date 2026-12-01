@@ -102,7 +102,7 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,select:focus-vis
 .scan video{width:100%;height:100%;object-fit:cover}
 .scan .frame{position:absolute;width:78vw;max-width:420px;height:150px;border:3px solid #e2c17a;border-radius:16px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
 .scan p{position:absolute;top:calc(24px + env(safe-area-inset-top));left:16px;right:16px;text-align:center;color:#fbf3df;font:400 18px Federo,serif;margin:0}
-.scan .btn{position:absolute;bottom:calc(30px + env(safe-area-inset-bottom))}
+.scan .sbtns{position:absolute;bottom:calc(30px + env(safe-area-inset-bottom));display:flex;gap:10px}.scan .btn.ghost{color:#fbf3df;border-color:#e2c17a;background:rgba(0,0,0,.35)}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:8px 10px 8px 18px;border-radius:22px;opacity:0;transition:.25s;z-index:40;pointer-events:none;font-size:16px;max-width:92vw;display:flex;gap:10px;align-items:center}
 #toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:16px;min-height:36px;padding:0 12px;font:400 14px Federo,serif}
@@ -145,8 +145,8 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,select:focus-vis
 </div>
 <div id="scan" class="scan" hidden>
   <video id="vid" playsinline muted></video><div class="frame"></div>
-  <p>Inquadra il codice a barre sul retro del libro</p>
-  <button class="btn" id="scanX">Annulla</button>
+  <p id="scanMsg">Inquadra il codice a barre sul retro del libro</p>
+  <div class="sbtns"><button class="btn ghost" id="scanPh">Scatta una foto</button><button class="btn" id="scanX">Annulla</button></div>
 </div>
 <input type="file" id="snapIn" accept="image/*" capture="environment" hidden>
 <div id="toast" role="status"></div>
@@ -284,56 +284,86 @@ async function storeImg(blob,max){const b=await shrink(blob,max);const id='img_'
 const clean=s=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function isbnOf(q){const s=q.replace(/[\s-]/g,'');return /^(97[89]\d{10}|\d{9}[\dXx])$/.test(s)?s.toUpperCase():null}
 async function getJSON(u){const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),12000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
-async function google(q,isbn){
-  const u='https://www.googleapis.com/books/v1/volumes?maxResults=8&printType=books&q='+encodeURIComponent(isbn?'isbn:'+isbn:q);
+async function google(q,isbn,it){
+  const u='https://www.googleapis.com/books/v1/volumes?maxResults=10&printType=books'+(it?'&langRestrict=it&country=IT':'')+'&q='+encodeURIComponent(isbn?'isbn:'+isbn:q);
   const j=await getJSON(u);
-  return (j.items||[]).map(it=>{const v=it.volumeInfo||{},ids=v.industryIdentifiers||[],i13=ids.find(x=>x.type==='ISBN_13'),i10=ids.find(x=>x.type==='ISBN_10'),img=v.imageLinks||{};
-    let th=img.thumbnail||img.smallThumbnail||'';th=th.replace(/^http:/,'https:').replace('&edge=curl','');
-    return {title:[v.title,v.subtitle].filter(Boolean).join(': '),author:(v.authors||[]).join(', '),year:(v.publishedDate||'').slice(0,4),publisher:v.publisher||'',pages:v.pageCount?String(v.pageCount):'',isbn:(i13||i10||{}).identifier||isbn||'',genre:(v.categories||[]).join(', '),synopsis:clean(v.description).slice(0,900),coverUrl:th,src:'Google Libri'}});
+  return (j.items||[]).map(it=>{const v=it.volumeInfo||{},ids=v.industryIdentifiers||[],i13=ids.find(x=>x.type==='ISBN_13'),i10=ids.find(x=>x.type==='ISBN_10');
+    return {title:[v.title,v.subtitle].filter(Boolean).join(': '),author:(v.authors||[]).join(', '),year:(v.publishedDate||'').slice(0,4),publisher:v.publisher||'',pages:v.pageCount?String(v.pageCount):'',isbn:(i13||i10||{}).identifier||isbn||'',genre:(v.categories||[]).join(', '),ita:v.language==='it'}});
 }
-async function openlib(q,isbn){
+async function openlib(q,isbn,it){
   if(isbn){const j=await getJSON('https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:'+isbn),b=j['ISBN:'+isbn];if(!b)return[];
-    return [{title:[b.title,b.subtitle].filter(Boolean).join(': '),author:(b.authors||[]).map(a=>a.name).join(', '),year:((b.publish_date||'').match(/\d{4}/)||[''])[0],publisher:(b.publishers||[]).map(p=>p.name).join(', '),pages:b.number_of_pages?String(b.number_of_pages):'',isbn,genre:(b.subjects||[]).slice(0,3).map(s=>s.name).join(', '),synopsis:'',coverUrl:(b.cover&&(b.cover.medium||b.cover.large))||'',src:'Open Library'}]}
-  const j=await getJSON('https://openlibrary.org/search.json?limit=8&fields=title,author_name,first_publish_year,publisher,number_of_pages_median,isbn,cover_i,subject&q='+encodeURIComponent(q));
-  return (j.docs||[]).map(d=>({title:d.title||'',author:(d.author_name||[]).join(', '),year:d.first_publish_year?String(d.first_publish_year):'',publisher:(d.publisher||[])[0]||'',pages:d.number_of_pages_median?String(d.number_of_pages_median):'',isbn:((d.isbn||[]).find(x=>x.length===13)||(d.isbn||[])[0]||''),genre:(d.subject||[]).slice(0,3).join(', '),synopsis:'',coverUrl:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',src:'Open Library'}));
+    return [{title:[b.title,b.subtitle].filter(Boolean).join(': '),author:(b.authors||[]).map(a=>a.name).join(', '),year:((b.publish_date||'').match(/\d{4}/)||[''])[0],publisher:(b.publishers||[]).map(p=>p.name).join(', '),pages:b.number_of_pages?String(b.number_of_pages):'',isbn,genre:(b.subjects||[]).slice(0,3).map(s=>s.name).join(', '),ita:/^97888/.test(isbn)}]}
+  const j=await getJSON('https://openlibrary.org/search.json?limit=10&fields=title,author_name,first_publish_year,publisher,number_of_pages_median,isbn,subject,language'+(it?'&lang=it':'')+'&q='+encodeURIComponent(it?q+' language:ita':q));
+  return (j.docs||[]).map(d=>{const isb=d.isbn||[],itIsbn=isb.find(x=>/^97888|^88/.test(x));
+    return {title:d.title||'',author:(d.author_name||[]).join(', '),year:d.first_publish_year?String(d.first_publish_year):'',publisher:it?'':((d.publisher||[])[0]||''),pages:d.number_of_pages_median?String(d.number_of_pages_median):'',isbn:it?(itIsbn||''):(isb.find(x=>x.length===13)||isb[0]||''),genre:(d.subject||[]).slice(0,3).join(', '),ita:(d.language||[]).includes('ita')}});
 }
+async function tryAll(fns){let out=[];for(const f of fns){try{out=out.concat(await f())}catch(e){}}return out}
+function dedupe(L){const seen=new Set();return L.filter(r=>{if(!r.title)return false;const k=(r.title+'|'+r.author+'|'+r.publisher).toLowerCase();if(seen.has(k))return false;seen.add(k);return true})}
 async function lookup(q){
   q=(q||'').trim();if(!q){toast('Scrivi un titolo o un ISBN');return}
   if(!navigator.onLine){$('#lkRes').innerHTML='<p class="hint">Sei offline: compila a mano, potrai cercare più tardi.</p>';return}
   const box=$('#lkRes');box.innerHTML='<p class="hint">Sfoglio i cataloghi…</p>';
-  const isbn=isbnOf(q);let res=[];
-  const tries=[()=>google(q,isbn),()=>openlib(q,isbn)];
-  for(const t of tries){try{res=await t()}catch(e){res=[]}if(res.length)break}
-  if(isbn&&!res.length){try{res=await google(isbn,null)}catch(e){}}
-  lastRes=res.filter(r=>r.title).slice(0,8);
+  const isbn=isbnOf(q);let res=[],foreign=false;
+  if(isbn){
+    res=await tryAll([()=>google(q,isbn,false)]);
+    if(!res.length)res=await tryAll([()=>openlib(q,isbn,false)]);
+    if(!res.length)res=await tryAll([()=>google(isbn,null,false)]);
+  } else {
+    res=await tryAll([()=>google(q,null,true)]);                       /* prima le edizioni italiane */
+    if(res.length<3)res=res.concat(await tryAll([()=>openlib(q,null,true)]));
+    if(!res.length){res=await tryAll([()=>google(q,null,false),()=>openlib(q,null,false)]);foreign=res.length>0}
+  }
+  res.sort((a,b)=>(b.ita?1:0)-(a.ita?1:0));
+  lastRes=dedupe(res).slice(0,8);
   if(!$('#lkRes'))return;
-  $('#lkRes').innerHTML=lastRes.length?'<p class="hint">Tocca quello giusto: riempio i campi, poi puoi correggerli.</p>'+lastRes.map((x,i)=>`<button data-pick="${i}"><span><b>${esc(x.title)}</b><br><span class="mt">${esc([x.author,x.year,x.publisher].filter(Boolean).join(' · '))}</span></span></button>`).join(''):'<p class="hint">Non ho trovato nulla: prova con meno parole, con l’ISBN o compila a mano.</p>';
+  $('#lkRes').innerHTML=lastRes.length?`<p class="hint">${foreign?'Non trovo edizioni italiane: ecco quelle straniere. ':''}Tocca quello giusto: riempio i campi, poi puoi correggerli.</p>`+lastRes.map((x,i)=>`<button data-pick="${i}"><span><b>${esc(x.title)}</b><br><span class="mt">${esc([x.author,x.year,x.publisher].filter(Boolean).join(' · '))}</span></span></button>`).join(''):'<p class="hint">Non ho trovato nulla: prova con meno parole, con l’ISBN o compila a mano.</p>';
 }
 function pick(i){
   const x=lastRes[i];if(!x)return;
   ['title','author','year','publisher','pages','isbn','genre'].forEach(k=>{if(x[k])draft[k]=x[k]});
   lastRes=[];drawSheet();toast('Dati inseriti: controlla e salva');
 }
-async function keepCover(d){ /* salva la copertina sul telefono, così si vede anche offline */
-  if(!/^https:/.test(d.cover||''))return;
-  try{const r=await fetch(d.cover);if(!r.ok)return;const b=await r.blob();if(b.size<1500||!/^image\//.test(b.type))return;d.cover=await storeImg(b,600)}catch(e){}
-}
-
 /* ---------- codice a barre ---------- */
-let stream=null,scanning=false;
+/* Usa il lettore di Chrome se c'è, e in parallelo ZXing (incluso nell'app), così funziona su ogni telefono. */
+let stream=null,scanning=false,zxReader=null,scanT=null,skipPop=false;
+const FMT=['ean_13','ean_8','upc_a','upc_e'];
+async function nativeDet(){try{if(!('BarcodeDetector' in window))return null;const ok=await BarcodeDetector.getSupportedFormats();return ok.includes('ean_13')?new BarcodeDetector({formats:FMT.filter(f=>ok.includes(f))}):null}catch(e){return null}}
+async function zxNew(){if(!window.ZXing)await loadScript('zxing.min.js');return new window.ZXing.BrowserMultiFormatReader(undefined,200)} /* senza 'hints': con quelle la lettura dal video non funziona */
+function scanMsg(t){$('#scanMsg').textContent=t}
 async function scan(){
-  if(!('BarcodeDetector' in window)){toast('Questo browser non legge i codici: usa Chrome aggiornato o scrivi l’ISBN');return}
-  let det;try{det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']})}catch(e){toast('Lettore di codici non disponibile');return}
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}})}catch(e){$('#snapIn').click();return}
-  const v=$('#vid');v.srcObject=stream;$('#scan').hidden=false;scanning=true;
-  try{await v.play()}catch(e){}
-  const loop=async()=>{if(!scanning)return;try{const c=await det.detect(v);const hit=c.find(x=>isbnOf(x.rawValue))||c[0];if(hit){stopScan();found(hit.rawValue);return}}catch(e){}setTimeout(loop,250)};loop();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#snapIn').click();return}
+  scanMsg('Inquadra il codice a barre sul retro del libro, in orizzontale');
+  $('#scan').hidden=false;scanning=true;history.pushState({scan:1},'');
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){stopScan();toast(e&&e.name==='NotAllowedError'?'Permesso fotocamera negato: attivalo dal lucchetto di Chrome':'Fotocamera non disponibile: scatta una foto del codice');if(!(e&&e.name==='NotAllowedError'))$('#snapIn').click();return}
+  if(!scanning){stream.getTracks().forEach(t=>t.stop());return}
+  const tr=stream.getVideoTracks()[0];
+  try{const c=tr.getCapabilities?tr.getCapabilities():{};if(c.focusMode&&c.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  const v=$('#vid');v.srcObject=stream;
+  scanT=setTimeout(()=>{if(scanning)scanMsg('Non lo leggo ancora: tieni il libro fermo a 15 cm, con buona luce. Oppure tocca “Scatta una foto”.')},10000);
+  try{zxReader=await zxNew();zxReader.decodeFromVideoElementContinuously(v,(r)=>{if(r&&scanning){const t=r.getText();if(isbnOf(t)||/^\d{8,13}$/.test(t)){stopScan();found(t)}}}).catch(()=>{})}
+  catch(e){try{await v.play()}catch(_){}}
+  const det=await nativeDet();
+  if(det){const loop=async()=>{if(!scanning)return;try{if(v.readyState>=2){const c=await det.detect(v);const hit=c.find(x=>isbnOf(x.rawValue))||c[0];if(hit){stopScan();found(hit.rawValue);return}}}catch(e){}setTimeout(loop,200)};loop()}
 }
-function stopScan(){scanning=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#scan').hidden=true}
+function stopScan(fromPop){
+  const was=scanning;scanning=false;clearTimeout(scanT);
+  if(zxReader){try{zxReader.reset()}catch(e){}zxReader=null}
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  const v=$('#vid');v.srcObject=null;$('#scan').hidden=true;
+  if(was&&!fromPop&&history.state&&history.state.scan){skipPop=true;history.back()}
+}
 function found(code){if(navigator.vibrate)navigator.vibrate(60);const i=$('#lk');if(i)i.value=code;lookup(code)}
-$('#scanX').addEventListener('click',stopScan);
+async function decodePhoto(f){
+  const det=await nativeDet();
+  if(det){try{const c=await det.detect(await createImageBitmap(f));if(c.length)return c[0].rawValue}catch(e){}}
+  const url=URL.createObjectURL(await shrink(f,1600,.92));
+  try{const r=await (await zxNew()).decodeFromImageUrl(url);return r.getText()}catch(e){return null}finally{URL.revokeObjectURL(url)}
+}
+$('#scanX').addEventListener('click',()=>stopScan());
+$('#scanPh').addEventListener('click',()=>{stopScan();$('#snapIn').click()});
 $('#snapIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']}),bmp=await createImageBitmap(f),c=await det.detect(bmp);if(c.length)found(c[0].rawValue);else toast('Non vedo un codice: riprova più vicino')}catch(err){toast('Non riesco a leggere il codice')}});
+  toast('Leggo il codice…');const c=await decodePhoto(f);if(c)found(c);else toast('Non vedo il codice: rifai la foto più vicina e dritta, oppure scrivi l’ISBN')});
 
 /* ---------- lettura testo da screenshot (OCR) ---------- */
 async function ocr(blob){
@@ -396,7 +426,7 @@ $('#q').addEventListener('input',render);$('#sort').addEventListener('change',re
 $('#list').addEventListener('click',e=>{const c=e.target.closest('[data-id]');if(!c)return;const it=items.find(i=>i.id===c.dataset.id);if(it)openSheet(it)});
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(scanning)stopScan();else if(draft)closeSheet()}});
-window.addEventListener('popstate',()=>{if(scanning)stopScan();if(draft)closeSheet(true)});
+window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}if(scanning){stopScan(true);return}if(draft)closeSheet(true)});
 const sb=$('#sbody');
 $('#sheet').addEventListener('click',e=>{
   if(!draft)return;
